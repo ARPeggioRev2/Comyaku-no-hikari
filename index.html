@@ -3650,6 +3650,7 @@ function togglePause() {
   } else {
     // 一時停止中に経過した分を追いかけ再生せず、"今"から再開する
     isSoundActive = true;
+    if (audioCtx.state !== 'running') audioCtx.resume().catch(() => {}); // iOSは止まった音声を、タップの中でしか再開できない
     resyncGridToNow();
     scheduler();
     if (pauseBtn) { pauseBtn.innerHTML = ICON.pause; pauseBtn.classList.remove('is-off'); pauseBtn.title = '一時停止'; pauseBtn.setAttribute('aria-label', '一時停止'); }
@@ -5074,6 +5075,14 @@ document.addEventListener('visibilitychange', () => {
   if ('wakeLock' in navigator) { if (!wakeLock && wakeWanted) requestWakeLock(); }
   else if (wakeVideo && wakeWanted) wakeVideo.play().catch(() => {});
 });
+
+// iOS Safariは、止まった音声の再開をタップの操作の中でしか認めない。
+// 画面のどこかをタップしたとき、止まっていれば再開し、予約位置を今に合わせ直す。
+function ensureAudioRunning() {
+  if (!audioCtx || !isSoundActive || audioCtx.state === 'running') return;
+  audioCtx.resume().then(() => { resyncGridToNow(); scheduler(); }).catch(() => {});
+}
+document.addEventListener('pointerdown', ensureAudioRunning, true);
 
 animate();
 
