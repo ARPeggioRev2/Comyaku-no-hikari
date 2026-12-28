@@ -1997,6 +1997,7 @@ function getCurrentHarmonicStage(atTime = null) {
 }
 
 let audioCtx = null;
+let audioInterrupted = false; // iOSで音声が中断されたか（suspended/interruptedになった）
 let isSoundActive = false;
 let masterDryGain = null;  // ドライ音の出力(パートごとのセンドとは独立)
 let masterOutputGain = null; // マスターボリュームを一括で適用するゲインノード
@@ -3085,7 +3086,8 @@ function applyPatch(i) {
 }
 
 function initAudio() {
-  audioCtx = new (window.AudioContext || window.webkitAudioContext)({ latencyHint: 'playback' }); // 低遅延は不要。バッファを大きくして、処理の回数と発熱を減らす
+  audioCtx = new (window.AudioContext || window.webkitAudioContext)({ latencyHint: 'playback' });
+  audioCtx.onstatechange = () => { if (audioCtx && audioCtx.state !== 'running') audioInterrupted = true; }; // 低遅延は不要。バッファを大きくして、処理の回数と発熱を減らす
 
   // マスターボリューム/ミュート: ドライ・リバーブ(ウェット)出力の両方をここに集約してから
   // destinationへ出す。観客向け設定パネルのマスターボリュームスライダーは
@@ -5081,6 +5083,7 @@ document.addEventListener('visibilitychange', () => {
 // 画面のどこかをタップしたとき、止まっていれば再開し、予約位置を今に合わせ直す。
 function ensureAudioRunning() {
   if (!audioCtx || !isSoundActive) return;
+  if (audioInterrupted) { rebuildAudio(); return; } // 一度中断された音声は、作り直す（画面のタップの中で）
   const stalled = nextNoteTime < audioCtx.currentTime; // 予約が止まっている（音は出ていない）
   if (audioCtx.state === 'running' && !stalled) return;
   const go = () => { resyncGridToNow(); scheduler(); };
@@ -5089,6 +5092,20 @@ function ensureAudioRunning() {
   updateAudioStatus();
 }
 // TESTパネルに表示する、音声の状態（確認用）
+// 中断後に音が出ない場合への対策: 古い音声コンテキストを閉じて、新しいものを作る。画面のタップの中で呼ぶ（iOSはそこでしか新しい音を許さない）
+function rebuildAudio() {
+  audioInterrupted = false;
+  isSoundActive = false;
+  try { audioCtx.close(); } catch (e) { /* 既に閉じていた場合は無視 */ }
+  audioCtx = null;
+  initAudio();
+  isSoundActive = true;
+  nextNoteTime = audioCtx.currentTime + 0.05;
+  gridOrigin = nextNoteTime;
+  nextBassNoteTime = nextNoteTime;
+  scheduler();
+  updateAudioStatus();
+}
 function updateAudioStatus() {
   const el = document.getElementById('audio-status');
   if (!el) return;
