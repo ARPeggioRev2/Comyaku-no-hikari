@@ -19,7 +19,7 @@
     user-select: none;
     touch-action: manipulation;
   }
-  #canvas-container { width: 100%; height: 100%; position: absolute; top: 0; left: 0; touch-action: none; }
+  #canvas-container { width: 100%; height: 100%; position: absolute; top: 0; left: 0; touch-action: none; -webkit-tap-highlight-color: transparent; }
   /* --- タイトル画面: 来場者が最初に見る画面。背後で動くこみゃくを
      薄いガラス越しに見せつつ、作品名と一言説明・開始ボタンを中央に置く。 --- */
   #title-screen {
@@ -5083,11 +5083,11 @@ document.addEventListener('visibilitychange', () => {
 // 画面のどこかをタップしたとき、止まっていれば再開し、予約位置を今に合わせ直す。
 function ensureAudioRunning() {
   if (!audioCtx || !isSoundActive) return;
-  if (audioInterrupted) { rebuildAudio(); return; } // 一度中断された音声は、作り直す（画面のタップの中で）
+  // 中断直後の一時的な状態では作り直さない。止まったままなら、下で作り直す（画面のタップの中で）
   const stalled = nextNoteTime < audioCtx.currentTime; // 予約が止まっている（音は出ていない）
-  if (audioCtx.state === 'running' && !stalled) return;
-  const go = () => { resyncGridToNow(); scheduler(); };
-  if (audioCtx.state !== 'running') audioCtx.resume().then(go).catch(() => {});
+  if (audioCtx.state === 'running' && !stalled) { audioInterrupted = false; return; }
+  const go = () => { audioInterrupted = false; resyncGridToNow(); scheduler(); };
+  if (audioCtx.state !== 'running') { audioCtx.resume().then(go).catch(() => {}); setTimeout(() => { if (audioCtx && audioCtx.state !== 'running') rebuildAudio(); }, 600); }
   else go();
   updateAudioStatus();
 }
@@ -5114,6 +5114,8 @@ function updateAudioStatus() {
 }
 setInterval(updateAudioStatus, 1000);
 document.addEventListener('pointerdown', ensureAudioRunning, true);
+// 長押しで出る選択表示(虫眼鏡・ハイライト)を、作品の画面では出さない
+document.getElementById('canvas-container').addEventListener('touchstart', (e) => e.preventDefault(), { passive: false });
 
 animate();
 
