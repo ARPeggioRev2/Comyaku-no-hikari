@@ -1,0 +1,2 @@
+# Comyaku-no-hikari
+こみゃくのひかり
