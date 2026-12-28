@@ -1076,7 +1076,7 @@ applyDevPanelsVisibility();
 document.getElementById('dev-toggle-btn').addEventListener('click', () => {
   devPanelsVisible = !devPanelsVisible;
   applyDevPanelsVisibility();
-  setLoudnessMeterActive(devPanelsVisible); // 起動後に開発パネルを開いても、ここから測定を始める
+  // 測定は開発パネルの開閉に関係なく常時動かす(iOSで音が止まりにくくするため)
 });
 
 // --- 操作アイコン: 標準的な形(再生/一時停止/スピーカー/設定)を、線の太さと角の丸みをそろえて自前で描く。 ---
@@ -3109,7 +3109,7 @@ function initAudio() {
   slotTrimGain.connect(masterLimiter);
   masterLimiter.connect(audioCtx.destination);
   masterLimiterNode = masterLimiter;
-  setLoudnessMeterActive(devPanelsVisible); // 開発用: 最終出力の音量(LUFS)を測る。開発パネルを開いている間だけ動かす(負荷を減らす)
+  loudness.nodes = null; setLoudnessMeterActive(true); // 最終出力の音量(LUFS)を測る。常時動かす(iOSで音が止まりにくくするため。作り直し後の新しい音声にもつなぐ)
 
   masterDryGain = audioCtx.createGain();
   masterDryGain.gain.setValueAtTime(1.0, audioCtx.currentTime);
