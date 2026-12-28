@@ -464,6 +464,7 @@
 
   <div id="sound-fader-panel">
     <h3>サウンド</h3>
+    <div id="audio-status" style="font-size:10px;color:#EC8632;margin-bottom:8px;">音声: —</div>
     <div class="fader-row">
       <label>サウンドのスロット</label>
       <select id="sound-slot" class="patch-select" style="width:100%;">
@@ -5079,9 +5080,22 @@ document.addEventListener('visibilitychange', () => {
 // iOS Safariは、止まった音声の再開をタップの操作の中でしか認めない。
 // 画面のどこかをタップしたとき、止まっていれば再開し、予約位置を今に合わせ直す。
 function ensureAudioRunning() {
-  if (!audioCtx || !isSoundActive || audioCtx.state === 'running') return;
-  audioCtx.resume().then(() => { resyncGridToNow(); scheduler(); }).catch(() => {});
+  if (!audioCtx || !isSoundActive) return;
+  const stalled = nextNoteTime < audioCtx.currentTime; // 予約が止まっている（音は出ていない）
+  if (audioCtx.state === 'running' && !stalled) return;
+  const go = () => { resyncGridToNow(); scheduler(); };
+  if (audioCtx.state !== 'running') audioCtx.resume().then(go).catch(() => {});
+  else go();
+  updateAudioStatus();
 }
+// TESTパネルに表示する、音声の状態（確認用）
+function updateAudioStatus() {
+  const el = document.getElementById('audio-status');
+  if (!el) return;
+  if (!audioCtx) { el.textContent = '音声: 未開始'; return; }
+  el.textContent = `音声: ${audioCtx.state} / 次の予約まで ${(nextNoteTime - audioCtx.currentTime).toFixed(2)}s`;
+}
+setInterval(updateAudioStatus, 1000);
 document.addEventListener('pointerdown', ensureAudioRunning, true);
 
 animate();
