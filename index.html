@@ -29,7 +29,8 @@
     backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
     transition: opacity 1.1s ease;
   }
-  #title-screen.hidden { opacity: 0; pointer-events: none; }
+  #title-screen.hidden { opacity: 0; pointer-events: none; visibility: hidden; transition: opacity 1.1s ease, visibility 0s linear 1.1s; }
+  #title-screen.hidden * { pointer-events: none; }
   /* タイトル画面の隠しボタン: 輪郭だけの小さなこみゃく。規定回数タップするとTESTボタンが現れる(作者の確認用) */
   .title-secret {
     display: inline-block; width: 1.15em; height: 1.15em; margin-left: 0.25em; padding: 0;
@@ -3661,6 +3662,7 @@ function togglePause() {
 }
 
 document.getElementById('start-btn').addEventListener('click', () => {
+  if (experienceStarted) return; // 2回目以降は何もしない(進行が最初に戻るのを防ぐ)
   if (!audioCtx) initAudio();
   if (audioCtx.state === 'suspended') audioCtx.resume();
   isSoundActive = true;
@@ -5079,42 +5081,57 @@ document.addEventListener('visibilitychange', () => {
   else if (wakeVideo && wakeWanted) wakeVideo.play().catch(() => {});
 });
 
-// iOS Safariは、止まった音声の再開をタップの操作の中でしか認めない。
-// 画面のどこかをタップしたとき、止まっていれば再開し、予約位置を今に合わせ直す。
+// iOS Safariは、止まった音声の再開を「指を離した瞬間(touchend)・クリック」の中でしか認めない。
+// (指で触れた瞬間の pointerdown は、操作として扱われない。)
+let resumeFailed = false; // 前のタップで再開できなかった
+let audioStuck = false;   // running なのに音声の時計が進んでいない
+let lastCtxTime = -1;
 function ensureAudioRunning() {
   if (!audioCtx || !isSoundActive) return;
-  // 中断直後の一時的な状態では作り直さない。止まったままなら、下で作り直す（画面のタップの中で）
-  const stalled = nextNoteTime < audioCtx.currentTime; // 予約が止まっている（音は出ていない）
-  if (audioCtx.state === 'running' && !stalled) { audioInterrupted = false; return; }
-  const go = () => { audioInterrupted = false; resyncGridToNow(); scheduler(); };
-  if (audioCtx.state !== 'running') { audioCtx.resume().then(go).catch(() => {}); setTimeout(() => { if (audioCtx && audioCtx.state !== 'running') rebuildAudio(); }, 600); }
-  else go();
-  updateAudioStatus();
+  if (audioCtx.state === 'running' && !audioStuck) {
+    resumeFailed = false; audioInterrupted = false;
+    if (nextNoteTime < audioCtx.currentTime) { resyncGridToNow(); scheduler(); }
+    return;
+  }
+  if (resumeFailed) { rebuildAudio(); return; } // 2回目のタップ: 音声を作り直す
+  const ctx = audioCtx;
+  const go = () => { if (ctx !== audioCtx) return; audioStuck = false; resumeFailed = false; resyncGridToNow(); scheduler(); updateAudioStatus(); };
+  if (ctx.state === 'running') ctx.suspend().then(() => ctx.resume()).then(go).catch(() => {});
+  else ctx.resume().then(go).catch(() => {});
+  setTimeout(() => { if (ctx === audioCtx && ctx.state !== 'running') resumeFailed = true; }, 500);
 }
-// TESTパネルに表示する、音声の状態（確認用）
-// 中断後に音が出ない場合への対策: 古い音声コンテキストを閉じて、新しいものを作る。画面のタップの中で呼ぶ（iOSはそこでしか新しい音を許さない）
+// 音声を作り直す。曲の進行(何ステップ目か)は引き継ぐ。
 function rebuildAudio() {
-  audioInterrupted = false;
-  isSoundActive = false;
+  resumeFailed = false; audioStuck = false; audioInterrupted = false; lastCtxTime = -1;
   try { audioCtx.close(); } catch (e) { /* 既に閉じていた場合は無視 */ }
   audioCtx = null;
   initAudio();
-  isSoundActive = true;
-  nextNoteTime = audioCtx.currentTime + 0.05;
-  gridOrigin = nextNoteTime;
-  nextBassNoteTime = nextNoteTime;
+  audioCtx.resume().catch(() => {});
+  const startAt = audioCtx.currentTime + 0.05;
+  nextNoteTime = startAt;
+  gridOrigin = startAt - currentStep * TICK_INTERVAL;
+  currentBassStep = Math.round(currentStep * Math.max(0.0625, BASS_SUBDIVISION));
+  nextBassNoteTime = startAt;
   scheduler();
   updateAudioStatus();
 }
+// TESTパネルに表示する、音声の状態(確認用)
 function updateAudioStatus() {
   const el = document.getElementById('audio-status');
   if (!el) return;
   if (!audioCtx) { el.textContent = '音声: 未開始'; return; }
-  el.textContent = `音声: ${audioCtx.state} / 次の予約まで ${(nextNoteTime - audioCtx.currentTime).toFixed(2)}s`;
+  el.textContent = `音声: ${audioCtx.state}${audioStuck ? '(時計が停止)' : ''} / 次の予約まで ${(nextNoteTime - audioCtx.currentTime).toFixed(2)}s`;
 }
-setInterval(updateAudioStatus, 1000);
-document.addEventListener('pointerdown', ensureAudioRunning, true);
-// 長押しで出る選択表示(虫眼鏡・ハイライト)を、作品の画面では出さない
+setInterval(() => {
+  if (audioCtx && !document.hidden) {
+    audioStuck = audioCtx.state === 'running' && audioCtx.currentTime === lastCtxTime;
+    lastCtxTime = audioCtx.currentTime;
+  }
+  updateAudioStatus();
+}, 1000);
+document.addEventListener('touchend', ensureAudioRunning, true);
+document.addEventListener('click', ensureAudioRunning, true);
+// 長押しで出る選択表示(虫眼鏡)を、作品の画面では出さない
 document.getElementById('canvas-container').addEventListener('touchstart', (e) => e.preventDefault(), { passive: false });
 
 animate();
